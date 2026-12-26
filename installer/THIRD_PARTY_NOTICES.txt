@@ -1,0 +1,114 @@
+================================================================================
+THIRD-PARTY NOTICES AND LICENSE INFORMATION
+LaptopVBass (https://github.com/PoorSstudent/LaptopVBass)
+================================================================================
+
+LaptopVBass is a decoupled three-component installation package:
+  1. LaptopVBass GUI (LaptopVBass.exe)          — MIT License
+  2. LaptopVBass Algorithm (LaptopVBass.dll)    — MIT License
+  3. Equalizer APO (EqualizerAPO64.exe)         — GNU GPL v2 (separate, unmodified)
+
+Neither LaptopVBass.exe nor LaptopVBass.dll links against Equalizer APO source
+code or libraries. Equalizer APO is bundled as its official unmodified installer
+solely for convenience on machines where it is not yet installed.
+
+--------------------------------------------------------------------------------
+1. LaptopVBass & LaptopVBass Algorithm (MIT License)
+--------------------------------------------------------------------------------
+Repositories:
+  - GUI:       https://github.com/PoorSstudent/LaptopVBass
+  - Algorithm: https://github.com/PoorSstudent/LaptopVBass-Core
+
+MIT License
+
+Copyright (c) 2026 LaptopVBass Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+2. Equalizer APO (GNU General Public License v2)
+--------------------------------------------------------------------------------
+Component bundled (unmodified official installer):
+  EqualizerAPO-x64-1.4.2.exe (packaged as EqualizerAPO64.exe)
+  SHA-256: 7403be7427bbe1936a40dded082829b6e217fc4f5990fee5cba501f0ae055afa
+
+Copyright (c) Equalizer APO Authors / Jonas Thedering
+Official Project & Source Code:
+  https://sourceforge.net/projects/equalizerapo/
+  https://sourceforge.net/projects/equalizerapo/files/1.4.2/
+
+License: GNU General Public License, Version 2 (GPL-2.0)
+
+Equalizer APO is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, version 2 of the License, or (at your option) any later version.
+
+Equalizer APO is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License v2 for more details:
+  https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+Notice of Unmodified Separate Distribution:
+  - The LaptopVBass installer executes the official unmodified Equalizer APO
+    installer only when Equalizer APO is not already detected on the system.
+  - Complete corresponding source code for Equalizer APO is publicly available
+    from the official SourceForge project listed above.
+  - Uninstalling LaptopVBass does not remove Equalizer APO.
+
+--------------------------------------------------------------------------------
+3. Rust Crate Dependencies (MIT / Apache-2.0)
+--------------------------------------------------------------------------------
+LaptopVBass.exe is compiled with the following open-source Rust dependencies
+(licensed under MIT or Apache-2.0, at your option unless noted otherwise):
+
+  - egui / eframe / egui_glow (https://github.com/emilk/egui)
+    License: MIT OR Apache-2.0
+    Copyright (c) Emil Ernerfeldt
+
+  - glow (https://github.com/grovesNL/glow)
+    License: MIT OR Apache-2.0
+    Copyright (c) Tyler Glaiel and contributors
+
+  - glutin (https://github.com/rust-windowing/glutin)
+    License: Apache-2.0
+    Copyright (c) The Glutin Contributors
+
+  - winit (https://github.com/rust-windowing/winit)
+    License: Apache-2.0
+    Copyright (c) The Winit Contributors
+
+  - serde (https://github.com/serde-rs/serde)
+    License: MIT OR Apache-2.0
+    Copyright (c) Erick Tryzelaar and David Tolnay
+
+  - serde_json (https://github.com/serde-rs/json)
+    License: MIT OR Apache-2.0
+    Copyright (c) Erick Tryzelaar and David Tolnay
+
+  - sha2 (https://github.com/RustCrypto/hashes)
+    License: MIT OR Apache-2.0
+    Copyright (c) RustCrypto Developers
+
+  - windows-sys (https://github.com/microsoft/windows-rs)
+    License: MIT OR Apache-2.0
+    Copyright (c) Microsoft Corporation
+
+Full texts of the MIT and Apache 2.0 licenses are available at:
+  - https://opensource.org/licenses/MIT
+  - https://www.apache.org/licenses/LICENSE-2.0

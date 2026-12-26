@@ -1,0 +1,276 @@
+name: CI & Release (Win64 App + Decoupled Installer)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      core_tag:
+        description: "Optional LaptopVBass-Core release tag override (empty = latest)"
+        required: false
+        type: string
+        default: ""
+      eqapo_version:
+        description: "Equalizer APO official version (default 1.4.2)"
+        required: false
+        type: string
+        default: "1.4.2"
+
+permissions:
+  contents: write
+
+env:
+  EQAPO_DEFAULT_VERSION: "1.4.2"
+  EQAPO_142_SHA256: "7403BE7427BBE1936A40DDED082829B6E217FC4F5990FEE5CBA501F0AE055AFA"
+  CORE_REPO: "PoorSstudent/LaptopVBass-Core"
+  MAX_EXE_MB: "6.0"
+
+jobs:
+  build-test-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version and verify tag matches Cargo.toml
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0,7))" }
+          $cleanVer = $tag -replace "^v", ""
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $cargoLine = Get-Content "Cargo.toml" | Where-Object { $_ -match '^version\s*=\s*"([^"]+)"' } | Select-Object -First 1
+            if ($cargoLine -match '^version\s*=\s*"([^"]+)"') {
+              $cargoVer = $Matches[1]
+              if ($cargoVer -ne $cleanVer) {
+                throw "Git tag '$tag' ($cleanVer) does not match Cargo.toml version '$cargoVer'."
+              }
+              Write-Host "Version check OK: $cargoVer"
+            }
+          }
+          $setupBase = "LaptopVBass-Setup-$tag-win64"
+          $portableZip = "LaptopVBass-Portable-$tag-win64.zip"
+          "REL_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CLEAN_VER=$cleanVer" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SETUP_BASE=$setupBase" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "PORTABLE_ZIP=$portableZip" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Setup Rust stable (MSVC x86_64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Fetch LaptopVBass.dll from LaptopVBass-Core releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CORE_TAG_INPUT: ${{ inputs.core_tag }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "installer/deps" -Force | Out-Null
+          $tag = $env:CORE_TAG_INPUT
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            try {
+              $relJson = gh release list --repo $env:CORE_REPO --exclude-drafts --limit 1 --json tagName 2>$null
+              if ($LASTEXITCODE -eq 0 -and $relJson) {
+                $parsed = $relJson | ConvertFrom-Json
+                if ($parsed.Count -gt 0) { $tag = $parsed[0].tagName }
+              }
+            } catch {
+              Write-Warning "Could not query latest release from $env:CORE_REPO: $_"
+            }
+          }
+
+          $coreReady = $false
+          if (-not [string]::IsNullOrWhiteSpace($tag)) {
+            Write-Host "Downloading LaptopVBass.dll ($tag) from $env:CORE_REPO..."
+            gh release download $tag --repo $env:CORE_REPO --pattern "LaptopVBass.dll" --pattern "SHA256SUMS.txt" --dir "installer/deps" --clobber
+            if ($LASTEXITCODE -eq 0 -and (Test-Path "installer/deps/LaptopVBass.dll") -and (Test-Path "installer/deps/SHA256SUMS.txt")) {
+              $sumLine = Get-Content "installer/deps/SHA256SUMS.txt" | Where-Object { $_ -match '\s+\*?LaptopVBass\.dll$' } | Select-Object -First 1
+              if (-not $sumLine) {
+                throw "SHA256SUMS.txt from $env:CORE_REPO ($tag) did not contain an exact entry for LaptopVBass.dll."
+              }
+              $expected = ($sumLine -split "\s+")[0].Trim().ToUpperInvariant()
+              $actual = (Get-FileHash "installer/deps/LaptopVBass.dll" -Algorithm SHA256).Hash.ToUpperInvariant()
+              if ($actual -ne $expected) {
+                throw "SHA-256 mismatch for LaptopVBass.dll! Expected $expected, got $actual"
+              }
+              Write-Host "Verified LaptopVBass.dll ($tag) SHA-256: $actual"
+              $coreReady = $true
+              "LVB_TEST_DLL_PATH=$((Resolve-Path 'installer/deps/LaptopVBass.dll').Path)" | Out-File -FilePath $env:GITHUB_ENV -Append
+            } else {
+              Write-Warning "Failed to download LaptopVBass.dll or SHA256SUMS.txt from $env:CORE_REPO ($tag)."
+            }
+          } else {
+            Write-Warning "No published release tag resolved from $env:CORE_REPO."
+          }
+
+          if (-not $coreReady -and $env:GITHUB_REF_TYPE -eq "tag") {
+            throw "Release builds require a verified LaptopVBass.dll from $env:CORE_REPO."
+          }
+          "CORE_DLL_READY=$coreReady" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build release binary and check binary size gate
+        shell: pwsh
+        run: |
+          cargo build --release
+          $exe = Get-Item "target/release/LaptopVBass.exe"
+          $mb = [Math]::Round($exe.Length / 1MB, 2)
+          Write-Host "LaptopVBass.exe size: $($exe.Length) bytes ($mb MB)"
+          if ($mb -gt [double]$env:MAX_EXE_MB) {
+            throw "Binary size gate exceeded: $mb MB > $($env:MAX_EXE_MB) MB"
+          }
+
+      - name: Run unit and sandbox integration tests
+        shell: pwsh
+        run: cargo test
+
+      - name: Fetch official Equalizer APO installer (PE header + SHA-256 verified)
+        if: env.CORE_DLL_READY == 'True'
+        env:
+          EQAPO_VER_INPUT: ${{ inputs.eqapo_version }}
+        shell: pwsh
+        run: |
+          $ver = if ([string]::IsNullOrWhiteSpace($env:EQAPO_VER_INPUT)) { $env:EQAPO_DEFAULT_VERSION } else { $env:EQAPO_VER_INPUT }
+          $urls = @(
+            "https://downloads.sourceforge.net/project/equalizerapo/$ver/EqualizerAPO-x64-$ver.exe",
+            "https://sourceforge.net/projects/equalizerapo/files/$ver/EqualizerAPO-x64-$ver.exe/download"
+          )
+          $dest = "installer/deps/EqualizerAPO64.exe"
+          $fetched = $false
+
+          foreach ($url in $urls) {
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              Write-Host "Fetching Equalizer APO $ver (attempt $attempt) from $url..."
+              if (Test-Path $dest) { Remove-Item -Force $dest }
+              curl.exe -fSL -A "curl/8.0" --retry 2 --retry-delay 5 -o $dest $url
+              if ($LASTEXITCODE -eq 0 -and (Test-Path $dest) -and (Get-Item $dest).Length -gt 1048576) {
+                $fs = [System.IO.File]::OpenRead((Resolve-Path $dest).Path)
+                try {
+                  $b0 = $fs.ReadByte()
+                  $b1 = $fs.ReadByte()
+                } finally {
+                  $fs.Dispose()
+                }
+                if ($b0 -eq 0x4D -and $b1 -eq 0x5A) {
+                  $fetched = $true
+                  break
+                } else {
+                  Write-Warning "Downloaded file did not start with PE 'MZ' magic bytes (likely an HTML mirror page); retrying..."
+                }
+              }
+              Start-Sleep -Seconds 5
+            }
+            if ($fetched) { break }
+          }
+
+          if (-not $fetched) {
+            throw "Failed to fetch a valid Equalizer APO $ver PE installer from SourceForge."
+          }
+
+          $actual = (Get-FileHash $dest -Algorithm SHA256).Hash.ToUpperInvariant()
+          if ($ver -eq "1.4.2") {
+            if ($actual -ne $env:EQAPO_142_SHA256) {
+              throw "SHA-256 mismatch for EqualizerAPO-x64-1.4.2.exe! Expected $env:EQAPO_142_SHA256, got $actual"
+            }
+            Write-Host "Verified EqualizerAPO-x64-1.4.2.exe SHA-256: $actual"
+          } else {
+            Write-Warning "Using custom Equalizer APO version $ver (SHA-256: $actual); no pinned hash configured."
+          }
+
+      - name: Build Inno Setup installer
+        if: env.CORE_DLL_READY == 'True'
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+            if ($cmd) {
+              $iscc = $cmd.Source
+            } else {
+              choco install innosetup --no-progress -y
+            }
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup compiler (ISCC.exe) not found."
+          }
+          New-Item -ItemType Directory -Path "dist" -Force | Out-Null
+          & $iscc "/DMyAppVersion=$env:CLEAN_VER" "/DOutputBaseName=$env:SETUP_BASE" "installer\setup.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "ISCC failed with exit code $LASTEXITCODE"
+          }
+          "INSTALLER_READY=True" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Package Portable ZIP and SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "dist" -Force | Out-Null
+          Copy-Item "target/release/LaptopVBass.exe" "dist/LaptopVBass.exe" -Force
+
+          $stage = "portable_stage"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item "target/release/LaptopVBass.exe", "LICENSE", "README.md", "installer/THIRD_PARTY_NOTICES.txt" $stage/
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/$env:PORTABLE_ZIP" -Force
+
+          $lines = @()
+          $exeHash = (Get-FileHash "dist/LaptopVBass.exe" -Algorithm SHA256).Hash.ToUpperInvariant()
+          $lines += "$exeHash  LaptopVBass.exe"
+
+          $setupPath = "dist/$env:SETUP_BASE.exe"
+          if (Test-Path $setupPath) {
+            $setupHash = (Get-FileHash $setupPath -Algorithm SHA256).Hash.ToUpperInvariant()
+            $lines += "$setupHash  $env:SETUP_BASE.exe"
+          }
+
+          $zipHash = (Get-FileHash "dist/$env:PORTABLE_ZIP" -Algorithm SHA256).Hash.ToUpperInvariant()
+          $lines += "$zipHash  $env:PORTABLE_ZIP"
+
+          $lines | Set-Content -Path "dist/SHA256SUMS.txt" -Encoding ASCII
+          Get-Content "dist/SHA256SUMS.txt"
+
+      - name: Upload CI artifacts (Portable + EXE + checksums)
+        uses: actions/upload-artifact@v4
+        with:
+          name: LaptopVBass-win64
+          if-no-files-found: error
+          path: |
+            dist/LaptopVBass.exe
+            dist/${{ env.PORTABLE_ZIP }}
+            dist/SHA256SUMS.txt
+
+      - name: Upload CI installer artifact
+        if: env.INSTALLER_READY == 'True'
+        uses: actions/upload-artifact@v4
+        with:
+          name: LaptopVBass-installer-win64
+          if-no-files-found: error
+          path: dist/${{ env.SETUP_BASE }}.exe
+
+      - name: Publish or update GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = $env:REL_TAG
+          $isPre = $tag -match "(alpha|beta|rc)"
+          $assets = @(
+            "dist/LaptopVBass.exe",
+            "dist/$env:SETUP_BASE.exe",
+            "dist/$env:PORTABLE_ZIP",
+            "dist/SHA256SUMS.txt"
+          )
+          gh release view $tag >$null 2>&1
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag already exists; updating assets idempotently..."
+            gh release upload $tag @assets --clobber
+          } else {
+            $ghArgs = @("release", "create", $tag) + $assets + @("--title", "LaptopVBass $tag", "--generate-notes")
+            if ($isPre) { $ghArgs += "--prerelease" }
+            gh @ghArgs
+          }

@@ -1,0 +1,10 @@
+/target
+/dist
+/release_stage
+*.exe
+*.dll
+*.zip
+*.bak
+*.log
+.DS_Store
+Thumbs.db
