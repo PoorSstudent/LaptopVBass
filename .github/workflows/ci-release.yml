@@ -265,8 +265,12 @@ jobs:
             "dist/$env:PORTABLE_ZIP",
             "dist/SHA256SUMS.txt"
           )
-          gh release view $tag >$null 2>&1
-          if ($LASTEXITCODE -eq 0) {
+          $PSNativeCommandUseErrorActionPreference = $false
+          $ErrorActionPreference = "Continue"
+          gh release view $tag 2>&1 | Out-Null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+          if ($exists) {
             Write-Host "Release $tag already exists; updating assets idempotently..."
             gh release upload $tag @assets --clobber
           } else {
@@ -274,3 +278,4 @@ jobs:
             if ($isPre) { $ghArgs += "--prerelease" }
             gh @ghArgs
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
